@@ -1,3 +1,7 @@
 /app
 /examples/hello
 /examples/json_serialize
+/test/router_test
+/test/context_test
+/test/json_test
+/test/body_test
