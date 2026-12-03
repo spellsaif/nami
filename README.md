@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/spellsaif/nami/refs/heads/master/logo.png" alt="Nami logo" width="200" />
+</p>
+
 # Nami
 
 Nami is a minimal HTTP backend framework for the [Goose](https://github.com/aardappel/goose) programming language, built on top of [`goose-http`](https://github.com/kaitk/goose-http).
