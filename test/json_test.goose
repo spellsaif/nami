@@ -84,6 +84,20 @@ struct NameBox {
     name: const u8[:] = "",
 }
 
+struct SmallInts {
+    a: i8 = 0,
+    b: i16 = 0,
+    c: i32 = 0,
+    d: u8 = 0,
+    e: u16 = 0,
+    f: u32 = 0,
+}
+
+struct FloatBox {
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+}
+
 inline fn app_routes(app: nami::App&) {
     app.get("/primitives") { c =>
         c.json(Primitives {
@@ -146,6 +160,27 @@ inline fn app_routes(app: nami::App&) {
 
     app.post("/escaped-key") { c =>
         let v = c.req_json<NameBox>();
+        c.json(v);
+    };
+
+    app.post("/top-array") { c =>
+        var arr: i64[>..] = [];
+        c.req_json(arr);
+        c.json(copy(arr));
+    };
+
+    app.post("/small-ints") { c =>
+        let v = c.req_json<SmallInts>();
+        c.json(v);
+    };
+
+    app.get("/float-special") { c =>
+        let zero: f64 = 0.0;
+        c.json(FloatBox { x: zero / zero, y: -zero });
+    };
+
+    app.post("/float-sci") { c =>
+        let v = c.req_json<FloatBox>();
         c.json(v);
     };
 }
@@ -249,6 +284,47 @@ fn test_parse_and_errors() {
     assert_status(valid_pair, "HTTP/1.1 200 OK\r\n");
     let _, pair_body = split_response(valid_pair);
     assert(pair_body == "{\"name\":\"😀\"}");
+
+    let top_arr = post_json("/top-array", "[1, 2, 3]");
+    assert_status(top_arr, "HTTP/1.1 200 OK\r\n");
+    let _, top_arr_body = split_response(top_arr);
+    assert(top_arr_body == "[1,2,3]");
+
+    let small_ok = post_json("/small-ints", "{\"a\":-128,\"b\":32767,\"c\":-2147483648,\"d\":255,\"e\":65535,\"f\":4294967295}");
+    assert_status(small_ok, "HTTP/1.1 200 OK\r\n");
+
+    let range_errs = [
+        "{\"a\":128}",
+        "{\"a\":-129}",
+        "{\"b\":32768}",
+        "{\"c\":2147483648}",
+        "{\"d\":256}",
+        "{\"e\":65536}",
+        "{\"f\":4294967296}",
+    ];
+    for bad in range_errs {
+        let r = post_json("/small-ints", bad);
+        assert_status(r, "HTTP/1.1 400 Bad Request\r\n");
+    }
+
+    let f_spec = send("GET /float-special HTTP/1.1\r\n\r\n");
+    assert_status(f_spec, "HTTP/1.1 200 OK\r\n");
+    let _, f_spec_body = split_response(f_spec);
+    assert(f_spec_body == "{\"x\":null,\"y\":-0.0}");
+
+    let f_sci = post_json("/float-sci", "{\"x\":1.5e2,\"y\":-2.5E-1}");
+    assert_status(f_sci, "HTTP/1.1 200 OK\r\n");
+    let _, f_sci_body = split_response(f_sci);
+    assert(f_sci_body == "{\"x\":150.0,\"y\":-0.25}");
+
+    var big_name: u8[>..] = [];
+    for i in 9000 { big_name.push('z'); }
+    var big_json: u8[>..] = [];
+    format(big_json, "{\"name\":\"", big_name, "\"}");
+    let big_res = post_json("/escaped-key", big_json);
+    assert_status(big_res, "HTTP/1.1 200 OK\r\n");
+    let _, big_res_body = split_response(big_res);
+    assert(big_res_body == big_json);
 }
 
 fn main() {
