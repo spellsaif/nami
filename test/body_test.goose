@@ -213,6 +213,20 @@ fn test_cors() {
     assert_has_header(preflight_opt, "Access-Control-Max-Age: 60\r\n");
     let _, preflight_opt_body = split_response(preflight_opt);
     assert(preflight_opt_body.len == 0);
+
+    let list_no_origin = nami::serve_one("GET /data HTTP/1.1\r\n\r\n") {
+        app => cors_routes(app);
+    };
+    assert_status(list_no_origin, "HTTP/1.1 200 OK\r\n");
+    assert_no_header(list_no_origin, "Access-Control-Allow-Origin:");
+    assert_has_header(list_no_origin, "Vary: Origin\r\n");
+
+    let wild_creds_no_origin = nami::serve_one("GET /data HTTP/1.1\r\n\r\n") {
+        app => cors_wild_creds_routes(app);
+    };
+    assert_status(wild_creds_no_origin, "HTTP/1.1 200 OK\r\n");
+    assert_no_header(wild_creds_no_origin, "Access-Control-Allow-Origin:");
+    assert_no_header(wild_creds_no_origin, "Access-Control-Allow-Credentials:");
 }
 
 fn test_bearer() {

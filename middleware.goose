@@ -56,7 +56,8 @@ fn origin_allowed(list: const u8[:], origin: const u8[:]) -> bool {
 
 fn cors_origin<C>(cx: C&, cfg: Cors, origin: const u8[:], has_origin: bool) -> const u8[:] {
     if cfg.origins == "*" {
-        if cfg.credentials && has_origin {
+        if cfg.credentials {
+            if !has_origin { return ""; }
             guard http::is_field("Access-Control-Allow-Origin", origin) else {
                 cx.fail(403, "origin_forbidden");
             }
@@ -80,11 +81,11 @@ fn use<A>(app: A&, cfg: Cors) {
 
     if allow_origin.len > 0 {
         let _ = cx.set_header("Access-Control-Allow-Origin", allow_origin);
-        if allow_origin != "*" {
-            let _ = cx.set_header("Vary", "Origin");
-        }
     }
-    if cfg.credentials {
+    if cfg.origins != "*" || (cfg.credentials && has_origin) {
+        let _ = cx.set_header("Vary", "Origin");
+    }
+    if cfg.credentials && allow_origin.len > 0 && allow_origin != "*" {
         let _ = cx.set_header("Access-Control-Allow-Credentials", "true");
     }
 
