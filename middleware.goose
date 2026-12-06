@@ -140,3 +140,10 @@ fn use<A>(app: A&, cfg: Bearer) {
     }
     cx.fail(401, "unauthorized", "", challenge);
 }
+
+inline fn use<F>(app: App&) {
+    if !app.cx.responded {
+        let cx .= app.cx;
+        F(cx);
+    }
+}

@@ -51,6 +51,13 @@ inline fn app_routes(app: nami::App&) {
     };
 
     app.on("OPTIONS", "/explicit-options") { c => c.text("opts-ok"); };
+    app.head("/head-only") { c => c.status(200); };
+    app.options("/opt-only") { c => c.text("opt-helper"); };
+    app.any("/any-method") { c =>
+        var out: u8[>..] = [];
+        format(out, "any:", c.method());
+        c.text(out);
+    };
 
     app.get("/users/:id/posts/:post") { c =>
         var out: u8[>..] = [];
@@ -70,10 +77,22 @@ inline fn app_routes(app: nami::App&) {
 
     app.group("/inline") { sub =>
         sub.use(nami::cors("*"));
+        sub.use() { c =>
+            let _ = c.set_header("X-Inline-MW", "yes");
+            let blk, has_block = c.header("x-block");
+            if has_block && blk == "1" {
+                c.fail(403, "blocked_by_mw");
+            }
+        };
         sub.get("/ok") { c => c.text("inline-ok"); };
     };
 
     app.get("/public") { c => c.text("public-ok"); };
+}
+
+inline fn fallback_routes(app: nami::App&) {
+    app.get("/ok") { c => c.text("ok"); };
+    app.not_found() { c => c.json_raw("{\"error\":\"custom_not_found\"}", 404); };
 }
 
 fn send(raw: const u8[:]) -> u8[>..] {
@@ -115,6 +134,22 @@ fn test_methods_and_params() {
     assert_status(explicit_opt, "HTTP/1.1 200 OK\r\n");
     let _, opt_body = split_response(explicit_opt);
     assert(opt_body == "opts-ok");
+
+    let head_only = send("HEAD /head-only HTTP/1.1\r\n\r\n");
+    assert_status(head_only, "HTTP/1.1 200 OK\r\n");
+
+    let opt_only = send("OPTIONS /opt-only HTTP/1.1\r\n\r\n");
+    assert_status(opt_only, "HTTP/1.1 200 OK\r\n");
+    let _, opt_only_body = split_response(opt_only);
+    assert(opt_only_body == "opt-helper");
+
+    let any_get = send("GET /any-method HTTP/1.1\r\n\r\n");
+    let _, any_get_body = split_response(any_get);
+    assert(any_get_body == "any:GET");
+
+    let any_put = send("PUT /any-method HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+    let _, any_put_body = split_response(any_put);
+    assert(any_put_body == "any:PUT");
 
     let auto_opt = send("OPTIONS /items/7 HTTP/1.1\r\n\r\n");
     assert_status(auto_opt, "HTTP/1.1 204 No Content\r\n");
@@ -169,8 +204,14 @@ fn test_groups_and_isolation() {
     let inline_ok = send("GET /inline/ok HTTP/1.1\r\n\r\n");
     assert_status(inline_ok, "HTTP/1.1 200 OK\r\n");
     assert_has_header(inline_ok, "Access-Control-Allow-Origin: *\r\n");
+    assert_has_header(inline_ok, "X-Inline-MW: yes\r\n");
     let _, inline_body = split_response(inline_ok);
     assert(inline_body == "inline-ok");
+
+    let inline_blocked = send("GET /inline/ok HTTP/1.1\r\nX-Block: 1\r\n\r\n");
+    assert_status(inline_blocked, "HTTP/1.1 403 Forbidden\r\n");
+    let _, blocked_body = split_response(inline_blocked);
+    assert(blocked_body == "{\"error\":\"blocked_by_mw\"}");
 
     let inline_miss = send("GET /inline/missing HTTP/1.1\r\n\r\n");
     assert_status(inline_miss, "HTTP/1.1 404 Not Found\r\n");
@@ -206,6 +247,14 @@ fn test_errors_404_405_and_traversal() {
 
     let group_dotdot = send("GET /v1/../public HTTP/1.1\r\n\r\n");
     assert_status(group_dotdot, "HTTP/1.1 400 Bad Request\r\n");
+
+    let custom_nf = nami::serve_one("GET /missing HTTP/1.1\r\n\r\n") { app => fallback_routes(app); };
+    assert_status(custom_nf, "HTTP/1.1 404 Not Found\r\n");
+    let _, nf_body = split_response(custom_nf);
+    assert(nf_body == "{\"error\":\"custom_not_found\"}");
+
+    let nf_bad_path = nami::serve_one("GET /../secret HTTP/1.1\r\n\r\n") { app => fallback_routes(app); };
+    assert_status(nf_bad_path, "HTTP/1.1 400 Bad Request\r\n");
 }
 
 fn main() {

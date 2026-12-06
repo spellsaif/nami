@@ -113,10 +113,28 @@ inline fn on<F>(app: App&, method: const u8[:], pat: const u8[:]) {
 }
 
 inline fn get<F>(app: App&, pat: const u8[:]) { app.on("GET", pat) { c => F(c); }; }
+inline fn head<F>(app: App&, pat: const u8[:]) { app.on("HEAD", pat) { c => F(c); }; }
 inline fn post<F>(app: App&, pat: const u8[:]) { app.on("POST", pat) { c => F(c); }; }
 inline fn put<F>(app: App&, pat: const u8[:]) { app.on("PUT", pat) { c => F(c); }; }
 inline fn del<F>(app: App&, pat: const u8[:]) { app.on("DELETE", pat) { c => F(c); }; }
 inline fn patch<F>(app: App&, pat: const u8[:]) { app.on("PATCH", pat) { c => F(c); }; }
+inline fn options<F>(app: App&, pat: const u8[:]) { app.on("OPTIONS", pat) { c => F(c); }; }
+
+inline fn any<F>(app: App&, pat: const u8[:]) {
+    if !app.cx.router.bad && http::matches(app.cx.router, pat) {
+        let cx .= app.cx;
+        F(cx);
+        app.cx.router.bad = true;
+    }
+}
+
+inline fn not_found<F>(app: App&) {
+    guard !app.cx.responded && !app.cx.router.bad else { return; }
+    let ex = app.cx.ex;
+    if ex && (ex.mode & GATHERING) != 0 { return; }
+    let cx .= app.cx;
+    F(cx);
+}
 
 fn strip_prefix(path: const u8[:], prefix: const u8[:]) -> const u8[:], bool {
     var p = prefix;
