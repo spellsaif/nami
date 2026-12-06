@@ -5,3 +5,4 @@
 /test/context_test
 /test/json_test
 /test/body_test
+/test/live_server
