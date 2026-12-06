@@ -128,16 +128,21 @@ goose build examples/hello.goose
 ### Routing (`App`)
 
 - `app.get(pat) { c => ... }`
+- `app.head(pat) { c => ... }`
 - `app.post(pat) { c => ... }`
 - `app.put(pat) { c => ... }`
 - `app.del(pat) { c => ... }`
 - `app.patch(pat) { c => ... }`
+- `app.options(pat) { c => ... }`
+- `app.any(pat) { c => ... }`: Matches any HTTP method for `pat`.
 - `app.on(method, pat) { c => ... }`: Matches any HTTP method and pattern (`:param` and `*wildcard` segments).
+- `app.not_found() { c => ... }`: Handles unmatched routes (preserving `400` responses on bad/dot-segment paths).
 - `app.group(prefix, fn_name)` and `app.group(prefix) { sub => ... }`: Scopes routes under `prefix` and isolates middleware headers.
 
 ### Middleware
 
-- `app.use(nami::cors(origins = "*", methods = "GET, POST, PUT, DELETE, PATCH, OPTIONS", headers = "Content-Type, Authorization", credentials = false, max_age = 0))`: Validates `Origin` (returning `403` `origin_forbidden` on mismatch), emits `Vary: Origin` whenever the allowed origin is not `*`, and handles CORS `OPTIONS` preflight requests (`204`) when `Origin` and `Access-Control-Request-Method` are present.
+- `app.use() { c => ... }`: Runs a custom inline middleware block before subsequent routes (can set headers, short-circuit with a response, or `c.fail(...)`).
+- `app.use(nami::cors(origins = "*", methods = "GET, POST, PUT, DELETE, PATCH, OPTIONS", headers = "Content-Type, Authorization", credentials = false, max_age = 0))`: Validates `Origin` (returning `403` `origin_forbidden` on mismatch), emits `Vary: Origin` for origin allowlists (or credentialed wildcard requests with `Origin`), and handles CORS `OPTIONS` preflight requests (`204`) when `Origin` and `Access-Control-Request-Method` are present.
 - `app.use(nami::bearer(token = "", realm = "api"))`: Checks `Authorization: Bearer <token>` via `http::bearer`, returning `401` `unauthorized` with `WWW-Authenticate` on failure. When `token` is empty, any valid non-empty Bearer token68 is accepted.
 - `app.use(nami::timing(metric = "app"))`: Records a `Server-Timing` header and patches elapsed milliseconds in place after the handler finishes, preserving the start timestamp across >8 KB gathered bodies.
 
@@ -155,33 +160,38 @@ Request helpers (returned slices borrow the request buffer or per-request scratc
 - `c.cookie(name) -> const u8[:], bool`
 - `c.bearer() -> const u8[:], bool`
 - `c.body(limit = BODY_LIMIT) -> const u8[:]`: Returns the full request body (default `BODY_LIMIT` is `1048576` bytes), gathering bodies larger than `Config.max_head`. Fails with `413` `body_too_large` above `limit`, or `503` `server_busy` with `Retry-After: 1` if the worker gather pool is full.
+- `c.form(name, limit = BODY_LIMIT) -> const u8[:], bool`: Extracts and decodes a key from an `application/x-www-form-urlencoded` body.
+- `c.form_part(name, limit = BODY_LIMIT) -> const u8[:], const u8[:], bool`: Extracts a named part's body and headers from a `multipart/form-data` request (failing with `415` or `400` on invalid multipart payloads).
 - `c.req_json<T>(limit = BODY_LIMIT) -> T`: Parses a JSON object into a default-initialized struct `T`, decoding escaped keys, skipping unknown keys, rejecting invalid UTF-16 surrogates, and failing with `400` `invalid_json` on syntax, range, or type errors.
-- `c.req_json(out, limit = BODY_LIMIT)`: Populates an existing struct `out` in place (use this form when `T` contains `[>..]` array fields).
+- `c.req_json(out, limit = BODY_LIMIT)`: Populates an existing struct or dynamic array `[>..]` `out` in place (use this form when `T` is a top-level array or contains `[>..]` array fields).
 
 Response helpers (subsequent response calls after the first are ignored):
 
 - `c.text(body, status = 200)`
 - `c.html(body, status = 200)`
 - `c.json(value, status = 200)`: Serializes structs, primitives, strings, nested structs, and arrays. Override serialization per type by defining `fn nami::to_json(v: const MyType&, out: u8[>..]&)`.
+- `c.json_raw(body, status = 200)`: Writes pre-serialized `application/json` bytes directly.
 - `c.bytes(content_type, body, status = 200)`
 - `c.status(code)`
 - `c.redirect(location, status = 302)`: Validates `location` as a safe header value before sending, failing with `500` `invalid_redirect` on invalid bytes.
 - `c.set_header(name, value) -> bool`: Appends a response header via `http::field` and rejects CRLF/control bytes.
+- `c.set_cookie(cookie: http::Cookie) -> bool` and `c.set_cookie(name, value, max_age = -1, path = "/", http_only = true, secure = false, same_site = "Lax") -> bool`: Appends a `Set-Cookie` response header via `http::set_cookie`.
 - `c.fail(status, code, detail = "", challenge = "", retry = false)`: Unwinds the handler and writes `{"error":code}` (with optional `"detail"`).
 
 ## Testing
 
-Typecheck the examples and test suites:
+Run the full suite (typechecks all `.goose` files, builds and runs all 4 socketless test binaries, and runs the live TCP integration tests against `test/live_server.goose`):
+
+```sh
+./test/run.sh
+```
+
+Or typecheck and run individual suites manually:
 
 ```sh
 for f in examples/*.goose test/*.goose; do
     goose check "$f"
 done
-```
-
-Build and run the standalone socketless test binaries:
-
-```sh
 goose build test/router_test.goose && ./test/router_test
 goose build test/context_test.goose && ./test/context_test
 goose build test/json_test.goose && ./test/json_test
