@@ -96,6 +96,33 @@ inline fn app_routes(app: nami::App&) {
 
     app.get("/redirect") { c => c.redirect("/next"); };
     app.get("/redirect-perm") { c => c.redirect("/moved", 301); };
+    app.get("/redirect-bad") { c => c.redirect("/bad\r\nEvil: 1"); };
+
+    app.get("/set-cookie") { c =>
+        let ok1 = c.set_cookie("sid", "abc123", 3600);
+        let ok2 = c.set_cookie(http::Cookie { name: "prefs", value: "dark", path: "/app", secure: true, same_site: "Strict", .. });
+        let bad = c.set_cookie("bad;name", "val");
+        assert(ok1 && ok2 && !bad);
+        c.text("cookie-ok");
+    };
+
+    app.get("/json-raw") { c =>
+        c.json_raw("{\"raw\":true}", 201);
+    };
+
+    app.post("/form") { c =>
+        let user, has_user = c.form("user");
+        let _, has_missing = c.form("missing");
+        var out: u8[>..] = [];
+        format(out, if has_user { user } else { "none" }, "|", if has_missing { "yes" } else { "no" });
+        c.text(out);
+    };
+
+    app.post("/multipart") { c =>
+        let val, _, ok = c.form_part("file");
+        if !ok { c.fail(400, "missing_part"); }
+        c.text(val);
+    };
 
     app.get("/status-204") { c => c.status(204); };
     app.get("/status-202") { c => c.status(202); };
@@ -210,6 +237,43 @@ fn test_responses_and_fail() {
     let redir_perm = send("GET /redirect-perm HTTP/1.1\r\n\r\n");
     assert_status(redir_perm, "HTTP/1.1 301 Moved Permanently\r\n");
     assert_has_header(redir_perm, "Location: /moved\r\n");
+
+    let redir_bad = send("GET /redirect-bad HTTP/1.1\r\n\r\n");
+    assert_status(redir_bad, "HTTP/1.1 500 Internal Server Error\r\n");
+    let _, redir_bad_body = split_response(redir_bad);
+    assert(redir_bad_body == "{\"error\":\"invalid_redirect\"}");
+
+    let sc = send("GET /set-cookie HTTP/1.1\r\n\r\n");
+    assert_status(sc, "HTTP/1.1 200 OK\r\n");
+    assert_has_header(sc, "Set-Cookie: sid=abc123; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax\r\n");
+    assert_has_header(sc, "Set-Cookie: prefs=dark; Path=/app; Secure; SameSite=Strict\r\n");
+
+    let jr = send("GET /json-raw HTTP/1.1\r\n\r\n");
+    assert_status(jr, "HTTP/1.1 201 Created\r\n");
+    assert_has_header(jr, "Content-Type: application/json\r\n");
+    let _, jr_body = split_response(jr);
+    assert(jr_body == "{\"raw\":true}");
+
+    let form_body = "user=alice+smith&note=hi%21";
+    var form_req: u8[>..] = [];
+    format(form_req, "POST /form HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ",
+           form_body.len, "\r\n\r\n", form_body);
+    let form_res = send(form_req);
+    assert_status(form_res, "HTTP/1.1 200 OK\r\n");
+    let _, f_out = split_response(form_res);
+    assert(f_out == "alice smith|no");
+
+    let mp_body = "--b1\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello-part\r\n--b1--\r\n";
+    var mp_req: u8[>..] = [];
+    format(mp_req, "POST /multipart HTTP/1.1\r\nContent-Type: multipart/form-data; boundary=b1\r\nContent-Length: ",
+           mp_body.len, "\r\n\r\n", mp_body);
+    let mp_res = send(mp_req);
+    assert_status(mp_res, "HTTP/1.1 200 OK\r\n");
+    let _, mp_out = split_response(mp_res);
+    assert(mp_out == "hello-part");
+
+    let mp_bad = send("POST /multipart HTTP/1.1\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nhi");
+    assert_status(mp_bad, "HTTP/1.1 415 Unsupported Media Type\r\n");
 
     let s204 = send("GET /status-204 HTTP/1.1\r\n\r\n");
     assert_status(s204, "HTTP/1.1 204 No Content\r\n");

@@ -123,11 +123,11 @@ fn body<C>(c: C&, limit: i64 = BODY_LIMIT) -> const u8[:] {
     return [Failure { status: 0, code: str("") }] from attempt;
 }
 
-// Parses the request body as JSON into an existing struct `out` (safe even when `T` contains `[>..]` fields across `attempt` unwinds).
+// Parses the request body as JSON into an existing struct or array `out` (safe even when `T` contains `[>..]` fields across `attempt` unwinds).
 fn req_json<T, C>(c: C&, out: T&, limit: i64 = BODY_LIMIT) {
     let raw = c.body(limit);
     var r = reader(raw);
-    parse_struct(raw, r, c.scratch, out);
+    read_field(raw, r, c.scratch, out, 0 as i32);
     guard r.finish() else { c.fail(400, "invalid_json"); }
 }
 
@@ -152,14 +152,41 @@ inline fn html(c: Context&, body: const u8[:], status: i32 = 200) {
     http::respond(c.out, status, "text/html; charset=utf-8", body);
 }
 
+fn form<C>(c: C&, name: const u8[:], limit: i64 = BODY_LIMIT) -> const u8[:], bool {
+    let raw = c.body(limit);
+    var val: u8[>..] = [];
+    guard http::form_value(raw, name, val) else { return "", false; }
+    let mark = c.scratch.len;
+    c.scratch.append(val);
+    return c.scratch[mark..], true;
+}
+
+fn form_part<C>(c: C&, name: const u8[:], limit: i64 = BODY_LIMIT) -> const u8[:], const u8[:], bool {
+    let raw = c.body(limit);
+    let body, fields, status = http::find_part(c.req, raw, name);
+    if status == http::PART_FOUND { return body, fields, true; }
+    if status == http::PART_ABSENT { return "", "", false; }
+    if status == http::PART_TYPE { c.fail(415, "unsupported_media_type"); }
+    c.fail(400, "invalid_multipart");
+    return "", "", false;
+}
+
 inline fn json<T>(c: Context&, value: T, status: i32 = 200) {
     guard !c.responded else { return; }
     c.responded = true;
     c.router.bad = true;
     var b: u8[>..] = [];
-    value.to_json(b);
+    field_json(b, value, 0 as i32);
     http::start(c.out, status);
     http::finish(c.out, http::JSON, b);
+}
+
+inline fn json_raw(c: Context&, body: const u8[:], status: i32 = 200) {
+    guard !c.responded else { return; }
+    c.responded = true;
+    c.router.bad = true;
+    http::start(c.out, status);
+    http::finish(c.out, http::JSON, body);
 }
 
 inline fn bytes(c: Context&, content_type: const u8[:], body: const u8[:], status: i32 = 200) {
@@ -187,6 +214,14 @@ inline fn redirect<C>(c: C&, location: const u8[:], status: i32 = 302) {
     http::finish(c.out, http::NO_TYPE, "");
 }
 
+fn append_common(c: Context&, bytes: const u8[:]) {
+    if c.common_buf.len == 0 && c.out.common.len > 0 {
+        c.common_buf.append(c.out.common);
+    }
+    c.common_buf.append(bytes);
+    c.out.common = c.common_buf;
+}
+
 fn set_header(c: Context&, name: const u8[:], value: const u8[:]) -> bool {
     var tmp: u8[>..] = [];
     var dummy_keep = false;
@@ -201,12 +236,41 @@ fn set_header(c: Context&, name: const u8[:], value: const u8[:]) -> bool {
     };
     guard http::field(sink, name, value) else { return false; }
     if tmp.len == 0 { return false; }
-    if c.common_buf.len == 0 && c.out.common.len > 0 {
-        c.common_buf.append(c.out.common);
-    }
-    c.common_buf.append(tmp);
-    c.out.common = c.common_buf;
+    append_common(c, tmp);
     return true;
+}
+
+fn set_cookie(c: Context&, cookie: http::Cookie) -> bool {
+    var tmp: u8[>..] = [];
+    var dummy_keep = false;
+    var dummy_stream = http::Stream { .. };
+    let sink = http::Reply {
+        buf: tmp,
+        common: "",
+        keep_alive: dummy_keep,
+        minor: 1,
+        head: false,
+        stream: dummy_stream,
+    };
+    guard http::set_cookie(sink, cookie) else { return false; }
+    if tmp.len == 0 { return false; }
+    append_common(c, tmp);
+    return true;
+}
+
+fn set_cookie(c: Context&, name: const u8[:], value: const u8[:], max_age: i64 = -1,
+              path: const u8[:] = "/", http_only: bool = true, secure: bool = false,
+              same_site: const u8[:] = "Lax") -> bool {
+    return set_cookie(c, http::Cookie {
+        name: name,
+        value: value,
+        max_age: max_age,
+        path: path,
+        http_only: http_only,
+        secure: secure,
+        same_site: same_site,
+        ..
+    });
 }
 
 fn fail<C>(c: C&, status: i32, code: const u8[:], detail: const u8[:] = "",
