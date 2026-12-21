@@ -20,6 +20,7 @@ struct Context {
     router: http::Router,
     scratch: u8[>..]& ,
     common_buf: u8[>..]& ,
+    common_start: i64 = -1,
     ex: Exchange? = null,
     more: bool = false,
     kind: u8 = 0,
@@ -215,11 +216,18 @@ inline fn redirect<C>(c: C&, location: const u8[:], status: i32 = 302) {
 }
 
 fn append_common(c: Context&, bytes: const u8[:]) {
-    if c.common_buf.len == 0 && c.out.common.len > 0 {
+    if c.common_start >= 0 && c.common_start + c.out.common.len == c.common_buf.len {
+        c.common_buf.append(bytes);
+        c.out.common = c.common_buf[c.common_start..];
+        return;
+    }
+    let start = c.common_buf.len;
+    if c.out.common.len > 0 {
         c.common_buf.append(c.out.common);
     }
     c.common_buf.append(bytes);
-    c.out.common = c.common_buf;
+    c.common_start = start;
+    c.out.common = c.common_buf[start..];
 }
 
 fn set_header(c: Context&, name: const u8[:], value: const u8[:]) -> bool {

@@ -151,10 +151,11 @@ inline fn group<F>(app: App&, prefix: const u8[:]) {
     let sub_path, matched = strip_prefix(app.cx.router.path, prefix);
     guard matched else { return; }
     let saved_common = app.cx.out.common;
+    let saved_common_start = app.cx.common_start;
     let saved_path = app.cx.router.path;
     app.cx.router.path = sub_path;
-    var sub_app = App { cx: app.cx };
-    F(sub_app);
+    F(app);
     app.cx.out.common = saved_common;
+    app.cx.common_start = saved_common_start;
     app.cx.router.path = saved_path;
 }

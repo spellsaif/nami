@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: goose-v2026.4-linux-x64.tar.gz
+            dir: goose-v2026.4-linux-x64
+          - os: macos-latest
+            asset: goose-v2026.4-macos-arm64.tar.gz
+            dir: goose-v2026.4-macos-arm64
+          - os: windows-latest
+            asset: goose-v2026.4-windows-x64.zip
+            dir: goose-v2026.4-windows-x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq liburing-dev
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Goose v2026.4 (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/opt"
+          curl -fsSL "https://github.com/aardappel/goose/releases/download/v2026.4/${{ matrix.asset }}" -o "/tmp/${{ matrix.asset }}"
+          tar -xzf "/tmp/${{ matrix.asset }}" -C "$HOME/.local/opt"
+          rm -f "/tmp/${{ matrix.asset }}"
+          echo "$HOME/.local/opt/${{ matrix.dir }}" >> "$GITHUB_PATH"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            xattr -dr com.apple.quarantine "$HOME/.local/opt/${{ matrix.dir }}" 2>/dev/null || true
+          fi
+
+      - name: Install Goose v2026.4 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "goose"
+          $zip = Join-Path $env:RUNNER_TEMP "${{ matrix.asset }}"
+          Invoke-WebRequest -Uri "https://github.com/aardappel/goose/releases/download/v2026.4/${{ matrix.asset }}" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          Remove-Item $zip -Force
+          $gooseDir = Join-Path $dest "${{ matrix.dir }}"
+          if (-not (Test-Path (Join-Path $gooseDir "goose.exe"))) {
+            $gooseDir = (Get-ChildItem -Path $dest -Filter "goose.exe" -Recurse | Select-Object -First 1).DirectoryName
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $gooseDir
+
+      - name: Show Goose version
+        shell: bash
+        run: goose --version
+
+      - name: Run test suite
+        shell: bash
+        run: ./test/run.sh
