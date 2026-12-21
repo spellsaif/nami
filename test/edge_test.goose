@@ -225,6 +225,22 @@ inline fn nested_group_and_timing_routes(app: nami::App&) {
     };
 }
 
+inline fn clear_cookie_routes(app: nami::App&) {
+    app.get("/logout") { c =>
+        let ok = c.clear_cookie("sid", "/app", true, true, "Strict");
+        assert(ok);
+        c.text("logged-out");
+    };
+}
+
+inline fn timing_restore_routes(app: nami::App&) {
+    app.group("/t") { sub =>
+        sub.use(nami::timing("grp"));
+        sub.get("/only") { c => c.text("t"); };
+    };
+    app.get("/t/other") { c => c.text("other"); };
+}
+
 fn post_json(path: const u8[:], body: const u8[:]) -> u8[>..] {
     var req: u8[>..] = [];
     format(req, "POST ", path, " HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: ",
@@ -522,6 +538,20 @@ fn test_audit_regressions() {
     };
     assert_status(bqr, "HTTP/1.1 401 Unauthorized\r\n");
     assert_has_header(bqr, "WWW-Authenticate: Bearer realm=\"my\\\"real\\\\m\"\r\n");
+
+    // 4. clear_cookie expires cookie with Max-Age=0
+    let cc = nami::serve_one("GET /logout HTTP/1.1\r\n\r\n") {
+        app => clear_cookie_routes(app);
+    };
+    assert_status(cc, "HTTP/1.1 200 OK\r\n");
+    assert_has_header(cc, "Set-Cookie: sid=; Max-Age=0; Path=/app; Secure; HttpOnly; SameSite=Strict\r\n");
+
+    // 5. Unmatched group calling timing() does not emit Server-Timing on later route
+    let tr = nami::serve_one("GET /t/other HTTP/1.1\r\n\r\n") {
+        app => timing_restore_routes(app);
+    };
+    assert_status(tr, "HTTP/1.1 200 OK\r\n");
+    assert_no_header(tr, "Server-Timing:");
 }
 
 fn main() {

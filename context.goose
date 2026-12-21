@@ -281,6 +281,12 @@ fn set_cookie(c: Context&, name: const u8[:], value: const u8[:], max_age: i64 =
     });
 }
 
+fn clear_cookie(c: Context&, name: const u8[:], path: const u8[:] = "/",
+                http_only: bool = true, secure: bool = false,
+                same_site: const u8[:] = "Lax") -> bool {
+    return set_cookie(c, name, "", 0, path, http_only, secure, same_site);
+}
+
 fn fail<C>(c: C&, status: i32, code: const u8[:], detail: const u8[:] = "",
            challenge: const u8[:] = "", retry: bool = false) {
     return [Failure {
