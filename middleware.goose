@@ -107,7 +107,7 @@ fn use<A>(app: A&, cfg: Cors) {
 
 // Reserves a 12-byte Server-Timing duration slot in c.out.common so post-handler
 // fill in serve/serve_one patches the elapsed time without moving the body.
-fn use(app: App&, cfg: Timing) {
+fn use<A>(app: A&, cfg: Timing) {
     let cx .= app.cx;
     guard !cx.responded else { return; }
     let ex = cx.ex;
@@ -116,13 +116,11 @@ fn use(app: App&, cfg: Timing) {
         ex.start_ns = clock_ns();
     }
     let metric = if cfg.metric.len > 0 && http::is_field("Server-Timing", cfg.metric) { cfg.metric } else { "app" };
-    if cx.common_buf.len == 0 && cx.out.common.len > 0 {
-        cx.common_buf.append(cx.out.common);
-    }
-    cx.common_buf.append("Server-Timing: ");
-    cx.common_buf.append(metric);
-    cx.common_buf.append(";dur=            \r\n");
-    cx.out.common = cx.common_buf;
+    var hdr: u8[>..] = [];
+    hdr.append("Server-Timing: ");
+    hdr.append(metric);
+    hdr.append(";dur=            \r\n");
+    append_common(cx, hdr);
 }
 
 fn use<A>(app: A&, cfg: Bearer) {
@@ -134,7 +132,12 @@ fn use<A>(app: A&, cfg: Bearer) {
     }
     var challenge: u8[>..] = [];
     if cfg.realm.len > 0 && http::is_field("WWW-Authenticate", cfg.realm) {
-        format(challenge, "Bearer realm=\"", cfg.realm, "\"");
+        challenge.append("Bearer realm=\"");
+        for ch in cfg.realm {
+            if ch == '"' || ch == '\\' { challenge.push('\\'); }
+            challenge.push(ch);
+        }
+        challenge.push('"');
     } else {
         challenge.append("Bearer");
     }
