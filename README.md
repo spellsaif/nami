@@ -20,13 +20,13 @@ Goose compiles native binaries without a garbage collector or heap-allocated clo
 
 ## Quickstart
 
-Goose resolves package imports from the program's root file, so declare `http` alongside `nami`. Below is a complete server example (matching [examples/hello.goose](examples/hello.goose)):
+Goose resolves package imports from the program's root file, so declare the exact matching `http` version (`goose-http@v0.5.20`) alongside `nami@v0.1.0`. Below is a complete server example (local checkout version in [examples/hello.goose](examples/hello.goose)):
 
 ```goose
 import std;
 import os;
 import http from "github.com/kaitk/goose-http@v0.5.20";
-import nami from "..";
+import nami from "github.com/spellsaif/nami@v0.1.0";
 
 struct CreateUser {
     name: const u8[:] = "",
@@ -176,6 +176,7 @@ Response helpers (subsequent response calls after the first are ignored):
 - `c.redirect(location, status = 302)`: Validates `location` as a safe header value before sending, failing with `500` `invalid_redirect` on invalid bytes.
 - `c.set_header(name, value) -> bool`: Appends a response header via `http::field` and rejects CRLF/control bytes.
 - `c.set_cookie(cookie: http::Cookie) -> bool` and `c.set_cookie(name, value, max_age = -1, path = "/", http_only = true, secure = false, same_site = "Lax") -> bool`: Appends a `Set-Cookie` response header via `http::set_cookie`.
+- `c.clear_cookie(name, path = "/", http_only = true, secure = false, same_site = "Lax") -> bool`: Expires a cookie immediately by setting `Max-Age=0`.
 - `c.fail(status, code, detail = "", challenge = "", retry = false)`: Unwinds the handler and writes `{"error":code}` (with optional `"detail"`).
 
 ## Testing
@@ -197,6 +198,18 @@ goose build test/context_test.goose && ./test/context_test
 goose build test/json_test.goose && ./test/json_test
 goose build test/body_test.goose && ./test/body_test
 ```
+
+## Documentation
+
+Full guides, backend tutorial, API reference, `goose-http` upgrade notes, and roadmap live in the mdBook under [`docs/`](docs/src/SUMMARY.md).
+
+```sh
+mdbook serve docs --open
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Credits and Prior Art
 
