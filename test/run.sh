@@ -4,20 +4,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;;
+    *) EXE="" ;;
+esac
+
+PYTHON="$(command -v python3 || command -v python)"
+
 for f in nami.goose context.goose middleware.goose json.goose testing.goose examples/*.goose test/*.goose; do
     goose check "$f"
 done
 
-for suite in router_test context_test json_test body_test; do
+for suite in router_test context_test json_test body_test edge_test; do
     goose build "test/${suite}.goose"
-    "./test/${suite}"
+    "./test/${suite}${EXE}"
 done
 
 goose build test/live_server.goose
 
-python3 - <<'PY'
+LIVE_SERVER="./test/live_server${EXE}" "$PYTHON" - <<'PY'
 import http.client
 import json
+import os
 import socket
 import subprocess
 import time
@@ -27,7 +35,7 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 
 proc = subprocess.Popen(
-    ["./test/live_server", str(port)],
+    [os.environ["LIVE_SERVER"], str(port)],
     stdout=subprocess.PIPE,
     stderr=subprocess.PIPE,
 )
