@@ -1,15 +1,22 @@
-import json;
+import std;
+import http from "github.com/kaitk/goose-http@v0.5.20";
+import nami from "..";
 
-fn write_value<T>(out: u8[>..]&, value: T) {
-    const if same<T, i64> {
-        json::format_int(out, value);
-    } else const if same<T, bool> {
-        json::format_bool(out, value);
-    } else const if same<T, const u8[:]> {
-        json::format_string(out, value);
-    } else {
-        serialize(out, value);
-    }
+struct Character {
+    id: i64,
+    name: const u8[:],
+}
+
+struct Secret {
+    label: const u8[:],
+    token: const u8[:],
+}
+
+// Override Nami's compile-time JSON serializer for a specific type.
+fn nami::to_json(v: const Secret&, out: u8[>..]&) {
+    out.append("{\"label\":");
+    http::json_string(out, v.label);
+    out.append(",\"token\":\"[redacted]\"}");
 }
 
 struct Anime {
@@ -17,69 +24,35 @@ struct Anime {
     name: const u8[:],
     watched: bool,
     character: Character,
+    secret: Secret,
 }
 
-struct Character {
-    id: i64,
-    name: const u8[:],
-}
+inline fn routes(app: nami::App&) {
+    app.get("/anime") { c =>
+        c.json(Anime {
+            id: 1,
+            name: "Moonlit Fantasy",
+            watched: true,
+            character: Character {
+                id: 1,
+                name: "Mio",
+            },
+            secret: Secret {
+                label: "api",
+                token: "super-secret",
+            },
+        });
+    };
 
-fn serialize_array<T>(out: u8[>..]&, values: T[:]) {
-    out.push('[');
-
-    var first = true;
-
-    for value in values {
-        if !first {
-            out.push(',')
-        }
-
-        first = false;
-        write_value(out, value);
-    }
-
-    out.push(']');
-}
-
-fn serialize<T>(out: u8[>..]&, value: T&) {
-    out.push('{');
-
-    var first = true;
-
-    const for <N, A> in fields<T> {
-        if !first {
-            out.push(',')
-        }
-
-        first = false;
-
-        json::format_key(out, N);
-        write_value(out, value.A);
-    }
-
-    out.push('}');
+    app.get("/list") { c =>
+        let anime_list = ["Naruto", "One Piece", "Death Note", "Attack on Titan", "ReLife", "Oregairu"];
+        c.json(anime_list);
+    };
 }
 
 fn main() {
-    let anime = Anime {
-        id: 1,
-        name: "Moonlit Fantasy",
-        watched: true,
-        character: Character {
-            id: 1,
-            name: "Mio",
-        }
-    };
-
-    var output: u8[>..] = [];
-    serialize(output, anime);
-
-    print(output);
-
-    var arr: u8[>..] = [];
-
-    let anime_list = ["Naruto", "One Piece", "Death Note", "Attack on Titan", "ReLife", "Origairu"];
-
-    serialize_array(arr, anime_list);
-    print(arr);
+    let anime_res = nami::serve_one("GET /anime HTTP/1.1\r\n\r\n") { app => routes(app); };
+    let list_res = nami::serve_one("GET /list HTTP/1.1\r\n\r\n") { app => routes(app); };
+    print(anime_res);
+    print(list_res);
 }

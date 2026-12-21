@@ -153,8 +153,13 @@ inline fn group<F>(app: App&, prefix: const u8[:]) {
     let saved_common = app.cx.out.common;
     let saved_common_start = app.cx.common_start;
     let saved_path = app.cx.router.path;
+    let ex = app.cx.ex;
+    let saved_timing: u16 = if ex { ex.mode & TIMING } else { 0 };
     app.cx.router.path = sub_path;
     F(app);
+    if !app.cx.responded && ex && (ex.mode & GATHERING) == 0 {
+        ex.mode = (ex.mode & ~TIMING) | saved_timing;
+    }
     app.cx.out.common = saved_common;
     app.cx.common_start = saved_common_start;
     app.cx.router.path = saved_path;
