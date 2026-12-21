@@ -1,0 +1,15 @@
+[book]
+title = "Nami"
+authors = ["Saif"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/spellsaif/nami"
+edit-url-template = "https://github.com/spellsaif/nami/edit/master/docs/{path}"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+no-section-label = true
